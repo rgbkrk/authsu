@@ -75,6 +75,24 @@ func TestAddPasskeyFromAccount(t *testing.T) {
 	expectCount(t, "credentials WHERE user_id = ?", "1", other.userID)
 }
 
+// With distinct credential IDs and key material, only the enrollment digest
+// distinguishes a completed ceremony from a fresh one.
+//
+//nolint:paralleltest // seeds the shared local database
+func TestSchemaOneCredentialPerEnrollment(t *testing.T) {
+	schemaWorld(t)
+
+	const insert = "INSERT INTO credentials " +
+		"(id, credential_id, user_id, public_key, flags, metadata, created_at, enrollment_challenge) " +
+		"VALUES (?, randomblob(32), ?, randomblob(77), 0, '{}', 1, ?)"
+	digest := tokenHash("first enrollment")
+	seed(t, insert, idN("0f00", 2), idUserB, digest)
+	if !refused(t, insert, idN("0f00", 3), idUserB, digest) {
+		t.Fatal("two distinct credentials recorded for one enrollment")
+	}
+	seed(t, insert, idN("0f00", 3), idUserB, tokenHash("second enrollment"))
+}
+
 // Signing in again does not transfer a pending enrollment to the new session.
 // An open account tab can also age out while the user is choosing a device.
 //
