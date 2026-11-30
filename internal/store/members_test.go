@@ -108,7 +108,7 @@ func TestListMembers(t *testing.T) {
 
 			fake := newFake(listed())
 
-			_, err := listing("25", tc.names, orgTestID)(fake.store())
+			_, err := listing("25", tc.names, targetID)(fake.store())
 			checkErr(t, err, nil)
 
 			checkNumberedStatements(t, fake,
@@ -118,10 +118,11 @@ func TestListMembers(t *testing.T) {
 						"ORDER BY u.id DESC LIMIT ?5",
 						"CASE WHEN u.revoked_at IS NULL AND EXISTS",
 						"WHERE reader.id = ?6 AND reader.org_id = u.org_id AND reader.revoked_at IS NULL",
+						"json_type(u.profile, '$.name') = 'text'",
 						"ELSE '' END AS name",
 						"EXISTS (SELECT 1 FROM org_admins ma WHERE ma.org_id = u.org_id AND ma.user_id = u.id) AS is_admin",
 					}, seesFragments...),
-					args: []any{orgTestID, callerID, adminRole, orgTestID, int64(26), tc.reader},
+					args: []any{orgTestID, callerID, adminRole, targetID, int64(26), tc.reader},
 				},
 				wantStatement{
 					fragments: append([]string{"FROM orgs o WHERE o.id = ?1 AND"}, seesFragments...),

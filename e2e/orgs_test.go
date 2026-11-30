@@ -911,7 +911,7 @@ func orgMembers(t *testing.T, org, token, query string) orgPage {
 func TestOrgRosterDisplayNames(t *testing.T) {
 	world := orgNewWorld(t)
 	seed(t, "UPDATE users SET profile = ? WHERE id = ?", `{"name":"River","email":"private@example.test"}`, world.admin)
-	seed(t, "UPDATE users SET profile = ? WHERE id = ?", `{"name":"private＠example.test"}`, world.member)
+	seed(t, "UPDATE users SET profile = ? WHERE id = ?", `{"name":"private﹫example.test"}`, world.member)
 	seed(t, "UPDATE users SET profile = ?, revoked_at = 1 WHERE id = ?", `{"name":"Former member"}`, world.second)
 
 	const roster = `["member:read"]`
@@ -1836,6 +1836,12 @@ func TestDirectoryLooksUpActiveColleagues(t *testing.T) {
 	lookup(w.outsiderToken, w.org, exact)
 	seed(t, "UPDATE users SET revoked_at = 1 WHERE id = ?", w.second)
 	lookup(w.memberToken, w.org, exact)
-	seed(t, "UPDATE users SET profile = ? WHERE id = ?", `{"name":"river@example.test"}`, w.admin)
-	lookup(w.memberToken, w.org, `{"query":"river"}`)
+	for _, profile := range []string{
+		`{"name":"river@example.test"}`, `{"name":"river＠example.test"}`, `{"name":"river﹫example.test"}`,
+		`{"name":12}`, `{"name":""}`, `{"email":"private@example.test"}`,
+	} {
+		seed(t, "UPDATE users SET profile = ? WHERE id = ?", profile, w.admin)
+		lookup(w.memberToken, w.org, `{"query":"river"}`)
+		lookup(w.memberToken, w.org, `{"memberId":"`+w.admin+`"}`)
+	}
 }

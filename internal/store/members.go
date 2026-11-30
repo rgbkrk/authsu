@@ -23,7 +23,8 @@ const (
 // Member is a user of a standard organization as it is shown to those who may
 // see it.
 type Member struct {
-	// Name is the directory-visible display name, only on the authorized roster.
+	// Name is set on the roster when an active reader with directory permission
+	// belongs to this organization and this active account has a shareable name.
 	Name string
 
 	// ID is the user's id.

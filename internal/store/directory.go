@@ -14,7 +14,8 @@ type DirectoryMember struct {
 // Only the user-chosen, non-email-shaped name is a directory display label.
 const profileName = "json_extract(u.profile, '$.name')"
 const visibleProfileName = "json_type(u.profile, '$.name') = 'text' AND length(" + profileName + ") > 0" +
-	" AND instr(" + profileName + ", '@') = 0 AND instr(" + profileName + ", '＠') = 0"
+	" AND instr(" + profileName + ", '@') = 0 AND instr(" + profileName + ", '＠') = 0" +
+	" AND instr(" + profileName + ", '﹫') = 0"
 
 // No platform override: both accounts must be active in the requested organization.
 // The query is literal, including percent and underscore. Never return an email-shaped name.
