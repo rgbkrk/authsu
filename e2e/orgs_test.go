@@ -914,19 +914,34 @@ func TestOrgRosterDisplayNames(t *testing.T) {
 	seed(t, "UPDATE users SET profile = ? WHERE id = ?", `{"name":"private＠example.test"}`, world.member)
 	seed(t, "UPDATE users SET profile = ?, revoked_at = 1 WHERE id = ?", `{"name":"Former member"}`, world.second)
 
+	const roster = `["member:read"]`
+	const directory = `["member:read","directory:read"]`
+
 	keyID := idN(orgFamKey, 1)
 	key := seedAPIKey(t, keyID, world.member, "")
+	agent := idN(orgFamAgent, 1)
+	agentKeyID := idN(orgFamKey, 2)
+	seedAgent(t, agent, world.member, "Roster reader")
+	agentKey := seedAPIKey(t, agentKeyID, world.member, agent)
 	for _, tc := range []struct {
-		label, session, scope string
-		showsName             bool
+		label, session, scope, agentScope string
+		showsName                         bool
 	}{
 		{label: "same-organization session", session: world.memberToken, showsName: true},
 		{label: "other organization's platform administrator", session: world.platformToken},
-		{label: "roster-only API key", scope: `["member:read"]`},
-		{label: "roster and directory API key", scope: `["member:read","directory:read"]`, showsName: true},
+		{label: "roster-only API key", scope: roster},
+		{label: "roster and directory API key", scope: directory, showsName: true},
+		{label: "agent narrows key", scope: directory, agentScope: roster},
+		{label: "key narrows agent", scope: roster, agentScope: directory},
+		{label: "key and agent both allow names", scope: directory, agentScope: directory, showsName: true},
 	} {
 		req := request{method: http.MethodGet, path: orgItem(world.org) + "/member", token: tc.session}
-		if tc.scope != "" {
+		switch {
+		case tc.agentScope != "":
+			seed(t, "UPDATE agents SET scopes = ? WHERE id = ?", tc.agentScope, agent)
+			seed(t, "UPDATE api_keys SET scope = ? WHERE id = ?", tc.scope, agentKeyID)
+			req.bearer = agentKey
+		case tc.scope != "":
 			seed(t, "UPDATE api_keys SET scope = ? WHERE id = ?", tc.scope, keyID)
 			req.bearer = key
 		}

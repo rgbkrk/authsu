@@ -41,10 +41,10 @@ func TestListMembers(t *testing.T) {
 		return append(memberRowOf(id, admin, revoked), "")
 	}
 
-	listing := func(size string, cursor ...string) func(*store.Store) (store.MemberPage, error) {
+	listing := func(size string, names bool, cursor ...string) func(*store.Store) (store.MemberPage, error) {
 		return func(s *store.Store) (store.MemberPage, error) {
 			return s.ListMembers(context.Background(), mustUserID(t, orgTestID), callerID, adminRole,
-				orgCursorOf(t, cursor...), orgLimitOf(t, size), true)
+				orgCursorOf(t, cursor...), orgLimitOf(t, size), names)
 		}
 	}
 
@@ -95,37 +95,47 @@ func TestListMembers(t *testing.T) {
 			out: batchOf(2, map[int][][]any{1: rows}), defect: true})
 	}
 
-	runOpCases(t, cases, store.CodeMemberListRejected, listing("2"))
+	runOpCases(t, cases, store.CodeMemberListRejected, listing("2", true))
 
-	t.Run("the statements", func(t *testing.T) {
-		t.Parallel()
+	for _, tc := range []struct {
+		label, reader string
+		names         bool
+	}{
+		{"directory reader", callerID, true}, {"roster-only reader", "", false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			t.Parallel()
 
-		fake := newFake(listed())
+			fake := newFake(listed())
 
-		_, err := listing("25", orgTestID)(fake.store())
-		checkErr(t, err, nil)
+			_, err := listing("25", tc.names, orgTestID)(fake.store())
+			checkErr(t, err, nil)
 
-		checkNumberedStatements(t, fake,
-			wantStatement{
-				fragments: append([]string{
-					"FROM users u WHERE u.org_id = ?1 AND u.id < ?4 AND",
-					"ORDER BY u.id DESC LIMIT ?5",
-					"EXISTS (SELECT 1 FROM org_admins ma WHERE ma.org_id = u.org_id AND ma.user_id = u.id) AS is_admin",
-				}, seesFragments...),
-				args: []any{orgTestID, callerID, adminRole, orgTestID, int64(26), callerID},
-			},
-			wantStatement{
-				fragments: append([]string{"FROM orgs o WHERE o.id = ?1 AND"}, seesFragments...),
-				args:      []any{orgTestID, callerID, adminRole},
-			},
-		)
-	})
+			checkNumberedStatements(t, fake,
+				wantStatement{
+					fragments: append([]string{
+						"FROM users u WHERE u.org_id = ?1 AND u.id < ?4 AND",
+						"ORDER BY u.id DESC LIMIT ?5",
+						"CASE WHEN u.revoked_at IS NULL AND EXISTS",
+						"WHERE reader.id = ?6 AND reader.org_id = u.org_id AND reader.revoked_at IS NULL",
+						"ELSE '' END AS name",
+						"EXISTS (SELECT 1 FROM org_admins ma WHERE ma.org_id = u.org_id AND ma.user_id = u.id) AS is_admin",
+					}, seesFragments...),
+					args: []any{orgTestID, callerID, adminRole, orgTestID, int64(26), tc.reader},
+				},
+				wantStatement{
+					fragments: append([]string{"FROM orgs o WHERE o.id = ?1 AND"}, seesFragments...),
+					args:      []any{orgTestID, callerID, adminRole},
+				},
+			)
+		})
+	}
 
 	t.Run("failures", func(t *testing.T) {
 		t.Parallel()
 
 		runFailures(t, 2, store.CodeMemberListFailed, store.CodeMemberListRejected, orgsDescription,
-			func(s *store.Store) error { return lastErr(listing("2")(s)) })
+			func(s *store.Store) error { return lastErr(listing("2", true)(s)) })
 	})
 }
 
