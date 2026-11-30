@@ -37,10 +37,14 @@ func wantMember(id string, admin bool, revoked *int64) store.Member {
 func TestListMembers(t *testing.T) {
 	t.Parallel()
 
+	listedRow := func(id string, admin int64, revoked any) []any {
+		return append(memberRowOf(id, admin, revoked), "")
+	}
+
 	listing := func(size string, cursor ...string) func(*store.Store) (store.MemberPage, error) {
 		return func(s *store.Store) (store.MemberPage, error) {
 			return s.ListMembers(context.Background(), mustUserID(t, orgTestID), callerID, adminRole,
-				orgCursorOf(t, cursor...), orgLimitOf(t, size))
+				orgCursorOf(t, cursor...), orgLimitOf(t, size), true)
 		}
 	}
 
@@ -49,30 +53,35 @@ func TestListMembers(t *testing.T) {
 		return batchOf(2, map[int][][]any{0: rows, 1: {standardRow()}})
 	}
 
+	named := wantMember(callerID, true, nil)
+	named.Name = "River"
+
 	cases := []opCase[store.MemberPage]{
+		{name: "a directory-visible name", out: listed(append(memberRowOf(callerID, 1, nil), "River")),
+			want: store.MemberPage{Members: []store.Member{named}}},
 		{name: "nobody is an empty page, not nil", out: listed(),
 			want: store.MemberPage{Members: []store.Member{}}},
 		{name: "members, an administrator and a revoked account", out: listed(
-			memberRowOf(callerID, 1, nil), memberRowOf(targetID, 0, revoked)),
+			listedRow(callerID, 1, nil), listedRow(targetID, 0, revoked)),
 			want: store.MemberPage{Members: []store.Member{
 				wantMember(callerID, true, nil), wantMember(targetID, false, &revoked),
 			}}},
 		{name: "one more than the page has a next", out: listed(
-			memberRowOf(callerID, 0, nil), memberRowOf(targetID, 0, nil), memberRowOf(orgTestID, 0, nil)),
+			listedRow(callerID, 0, nil), listedRow(targetID, 0, nil), listedRow(orgTestID, 0, nil)),
 			want: store.MemberPage{Members: []store.Member{
 				wantMember(callerID, false, nil), wantMember(targetID, false, nil),
 			}, Next: targetID}},
 		{name: "the caller may not see the organization", out: batchOf(2, map[int][][]any{
-			0: {memberRowOf(callerID, 0, nil)},
+			0: {listedRow(callerID, 0, nil)},
 		}), err: store.ErrNotFound},
 		{name: "a sandbox has no members", out: batchOf(2, map[int][][]any{1: {sandboxRow(longAt)}}),
 			err: store.ErrNotStandard},
 		{name: "more rows than were asked for", out: listed(
-			memberRowOf(callerID, 0, nil), memberRowOf(callerID, 0, nil), memberRowOf(callerID, 0, nil),
-			memberRowOf(callerID, 0, nil)), defect: true},
+			listedRow(callerID, 0, nil), listedRow(callerID, 0, nil), listedRow(callerID, 0, nil),
+			listedRow(callerID, 0, nil)), defect: true},
 	}
 
-	for name, rows := range defectResults(memberRowOf(callerID, 0, nil), memberKinds()...) {
+	for name, rows := range defectResults(listedRow(callerID, 0, nil), append(memberKinds(), "text")...) {
 		if name == "two rows" {
 			continue
 		}
@@ -103,7 +112,7 @@ func TestListMembers(t *testing.T) {
 					"ORDER BY u.id DESC LIMIT ?5",
 					"EXISTS (SELECT 1 FROM org_admins ma WHERE ma.org_id = u.org_id AND ma.user_id = u.id) AS is_admin",
 				}, seesFragments...),
-				args: []any{orgTestID, callerID, adminRole, orgTestID, int64(26)},
+				args: []any{orgTestID, callerID, adminRole, orgTestID, int64(26), callerID},
 			},
 			wantStatement{
 				fragments: append([]string{"FROM orgs o WHERE o.id = ?1 AND"}, seesFragments...),

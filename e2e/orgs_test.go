@@ -92,12 +92,13 @@ type orgView struct {
 }
 
 type orgMemberView struct {
-	ID        string `json:"id"`
-	OrgID     string `json:"orgId"`
-	Admin     bool   `json:"admin"`
-	Status    string `json:"status"`
-	CreatedAt int64  `json:"createdAt"`
-	RevokedAt *int64 `json:"revokedAt"`
+	Name      *string `json:"name"`
+	ID        string  `json:"id"`
+	OrgID     string  `json:"orgId"`
+	Admin     bool    `json:"admin"`
+	Status    string  `json:"status"`
+	CreatedAt int64   `json:"createdAt"`
+	RevokedAt *int64  `json:"revokedAt"`
 }
 
 type orgPage struct {
@@ -901,6 +902,55 @@ func orgMembers(t *testing.T, org, token, query string) orgPage {
 	got.expect(t, "members", http.StatusOK, "")
 
 	return orgDecode[orgPage](t, got)
+}
+
+// TestOrgRosterDisplayNames checks names independently of the roster's existing
+// membership visibility. Some readers may list the same rows without names.
+//
+//nolint:paralleltest // shares one database
+func TestOrgRosterDisplayNames(t *testing.T) {
+	world := orgNewWorld(t)
+	seed(t, "UPDATE users SET profile = ? WHERE id = ?", `{"name":"River","email":"private@example.test"}`, world.admin)
+	seed(t, "UPDATE users SET profile = ? WHERE id = ?", `{"name":"private＠example.test"}`, world.member)
+	seed(t, "UPDATE users SET profile = ?, revoked_at = 1 WHERE id = ?", `{"name":"Former member"}`, world.second)
+
+	keyID := idN(orgFamKey, 1)
+	key := seedAPIKey(t, keyID, world.member, "")
+	for _, tc := range []struct {
+		label, session, scope string
+		showsName             bool
+	}{
+		{label: "same-organization session", session: world.memberToken, showsName: true},
+		{label: "other organization's platform administrator", session: world.platformToken},
+		{label: "roster-only API key", scope: `["member:read"]`},
+		{label: "roster and directory API key", scope: `["member:read","directory:read"]`, showsName: true},
+	} {
+		req := request{method: http.MethodGet, path: orgItem(world.org) + "/member", token: tc.session}
+		if tc.scope != "" {
+			seed(t, "UPDATE api_keys SET scope = ? WHERE id = ?", tc.scope, keyID)
+			req.bearer = key
+		}
+
+		got := send(t, req)
+		got.expect(t, tc.label, http.StatusOK, "")
+		page := orgDecode[orgPage](t, got)
+
+		ids := make([]string, 0, len(page.Members))
+		for _, m := range page.Members {
+			ids = append(ids, m.ID)
+			if tc.showsName && m.ID == world.admin {
+				if m.Name == nil || *m.Name != "River" {
+					t.Errorf("%s: missing active colleague's name", tc.label)
+				}
+			} else if m.Name != nil {
+				t.Errorf("%s: unexpected name on member %s", tc.label, m.ID)
+			}
+		}
+
+		if !slices.Equal(ids, []string{world.second, world.member, world.admin}) {
+			t.Errorf("%s: unexpected member IDs %v", tc.label, ids)
+		}
+	}
 }
 
 // TestOrgMembers: the member list with who administers, paging, the body of a
